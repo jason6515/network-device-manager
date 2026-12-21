@@ -1,0 +1,1588 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+    <meta http-equiv="Pragma" content="no-cache">
+    <meta http-equiv="Expires" content="0">
+    <meta name="version" content="dashboard-v3.3">
+    <title>网络设备管理系统 · 网络运行态势感知中心</title>
+    <script src="https://cdn.jsdelivr.net/npm/echarts@5.4.3/dist/echarts.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/echarts-gl@2.0.9/dist/echarts-gl.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/echarts-wordcloud@2.1.0/dist/echarts-wordcloud.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/echarts-liquidfill@3.1.0/dist/echarts-liquidfill.min.js"></script>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        html, body {
+            width: 100%; height: 100%; overflow: hidden;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", Roboto, Arial, sans-serif;
+            background: #020412;
+            color: #d8e3f0;
+        }
+        ::-webkit-scrollbar { width: 3px; height: 3px; }
+        ::-webkit-scrollbar-thumb { background: rgba(0, 212, 255, 0.25); border-radius: 2px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+
+        /* ===== 动态背景 ===== */
+        body::before {
+            content: ''; position: fixed; inset: 0; z-index: 0;
+            background-image:
+                linear-gradient(rgba(0, 212, 255, 0.035) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(0, 212, 255, 0.035) 1px, transparent 1px);
+            background-size: 48px 48px;
+            pointer-events: none;
+        }
+        body::after {
+            content: ''; position: fixed; inset: 0; z-index: 0;
+            background:
+                radial-gradient(ellipse at 15% 10%, rgba(0, 100, 200, 0.12) 0%, transparent 50%),
+                radial-gradient(ellipse at 85% 90%, rgba(130, 40, 210, 0.08) 0%, transparent 50%);
+            pointer-events: none;
+        }
+
+        /* ===== 顶部装饰 ===== */
+        .top-bar {
+            position: fixed; top: 0; left: 0; right: 0; height: 3px; z-index: 100;
+            background: linear-gradient(90deg, #00d4ff 0%, #6366f1 35%, #a855f7 65%, #ec4899 100%);
+            box-shadow: 0 0 16px rgba(0, 212, 255, 0.5);
+        }
+        .scan-line {
+            position: fixed; top: 0; left: 0; right: 0; height: 1px;
+            background: linear-gradient(90deg, transparent, rgba(0, 212, 255, 0.6), transparent);
+            opacity: 0.4; pointer-events: none; z-index: 99;
+            animation: scan 8s linear infinite;
+        }
+        @keyframes scan { 0% { top: 0; } 100% { top: 100vh; } }
+
+        /* ===== 操作按钮（集成到header中） ===== */
+        .header-actions {
+            display: flex; gap: 6px; flex-shrink: 0; align-items: center;
+        }
+        .header-actions button {
+            padding: 5px 12px; font-size: 11px;
+            background: rgba(0, 212, 255, 0.08);
+            border: 1px solid rgba(0, 212, 255, 0.25);
+            color: #00d4ff; border-radius: 3px;
+            cursor: pointer; transition: all 0.2s;
+            backdrop-filter: blur(6px); letter-spacing: 0.5px;
+            white-space: nowrap;
+        }
+        .header-actions button:hover {
+            background: rgba(0, 212, 255, 0.2);
+            box-shadow: 0 0 10px rgba(0, 212, 255, 0.35);
+        }
+
+        /* ===== 主容器 ===== */
+        /* 使用 CSS Grid 自适应填满屏幕，前两行用 auto 确保内容不被裁切 */
+        .dashboard {
+            position: relative; z-index: 1;
+            width: 100%; height: 100vh;
+            padding: 10px 14px 8px;
+            display: grid;
+            grid-template-rows:
+                auto                            /* 标题栏 - 自适应内容高度 */
+                minmax(110px, 0.95fr)           /* 顶部指标 - 放大 */
+                minmax(150px, 1.1fr)            /* Row 1 */
+                minmax(115px, 0.85fr)           /* Row 2 */
+                minmax(95px, 0.7fr)             /* Row 3 */
+                minmax(85px, 0.55fr);           /* Row 4 - 缩窄 */
+            gap: 8px;
+            overflow: hidden;
+        }
+
+        /* 全屏：顶部指标再放大作为视觉重点，下面 4 行按比例缩小 */
+        .dashboard:fullscreen,
+        .dashboard:-webkit-full-screen {
+            width: 100vw; height: 100vh;
+            padding: 14px 22px 12px;
+            display: grid;
+            grid-template-rows:
+                auto                            /* 标题 - 自适应 */
+                minmax(160px, 1.1fr)            /* 指标 - 视觉焦点，最大 */
+                minmax(140px, 0.95fr)           /* Row 1 - 比指标小一点 */
+                minmax(115px, 0.7fr)            /* Row 2 - 中等 */
+                minmax(95px, 0.55fr)            /* Row 3 - 较小 */
+                minmax(90px, 0.45fr);           /* Row 4 - 最小 */
+            gap: 12px;
+            overflow: hidden;
+        }
+
+        /* ===== 标题栏 ===== */
+        .header {
+            display: flex; justify-content: space-between; align-items: center;
+            padding: 0 4px; overflow: visible; min-height: 48px;
+            gap: 10px;
+        }
+        .header h1 {
+            font-size: 22px; font-weight: 700; line-height: 1.1;
+            background: linear-gradient(90deg, #00f0ff 0%, #818cf8 40%, #c084fc 70%, #f0abfc 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            letter-spacing: 4px; white-space: nowrap; overflow: hidden;
+            text-overflow: ellipsis; max-width: 36vw;
+            filter: drop-shadow(0 0 12px rgba(0, 212, 255, 0.25));
+            margin: 0;
+        }
+        .header .sub {
+            color: #4a6a8a; font-size: 10px; letter-spacing: 2px; margin-top: 3px;
+            white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.1;
+        }
+        .header .meta {
+            display: flex; align-items: center; gap: 10px; font-size: 12px; flex-shrink: 0;
+            height: 100%;
+        }
+        .header .meta > div { display: flex; align-items: center; }
+        .header .meta .live {
+            display: flex; align-items: center; gap: 5px; color: #4ade80;
+        }
+        .header .meta .time {
+            color: #00d4ff; font-family: 'Consolas', 'JetBrains Mono', monospace;
+            font-size: 15px; letter-spacing: 1px;
+            text-shadow: 0 0 10px rgba(0, 212, 255, 0.3);
+        }
+        @keyframes pulse {
+            0%, 100% { box-shadow: 0 0 0 0 rgba(74, 222, 128, 0.5); }
+            50% { box-shadow: 0 0 0 5px rgba(74, 222, 128, 0); }
+        }
+        .live-dot {
+            width: 7px; height: 7px; border-radius: 50%;
+            background: #4ade80; animation: pulse 2s infinite;
+        }
+
+        /* ===== 指标卡片 ===== */
+        .metrics {
+            display: grid; grid-template-columns: repeat(6, minmax(0, 1fr));
+            gap: 10px; overflow: visible; height: 100%;
+            min-height: 0;
+        }
+        .metric {
+            background: linear-gradient(135deg, rgba(10, 20, 50, 0.85) 0%, rgba(6, 12, 32, 0.85) 100%);
+            border: 1px solid rgba(0, 212, 255, 0.18);
+            border-radius: 6px; padding: 10px 14px 8px;
+            position: relative; overflow: hidden;
+            backdrop-filter: blur(8px);
+            transition: border-color 0.3s, transform 0.3s;
+            min-width: 0; display: flex; flex-direction: column; justify-content: center;
+            align-items: center; text-align: center;
+            height: 100%;
+        }
+        .metric:hover { border-color: rgba(0, 212, 255, 0.45); transform: translateY(-1px); }
+        .metric::before {
+            content: ''; position: absolute; top: 0; left: 0; right: 0; height: 1px;
+            background: linear-gradient(90deg, transparent, rgba(0, 212, 255, 0.5), transparent);
+        }
+        .metric::after {
+            content: ''; position: absolute; bottom: 0; left: 0; right: 0; height: 1px;
+            background: linear-gradient(90deg, transparent, rgba(0, 212, 255, 0.2), transparent);
+        }
+        .metric .label { color: #7da4cf; font-size: 12px; letter-spacing: 1.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.1; font-weight: 500; margin-top: 2px; }
+        .metric .value {
+            font-size: 38px; font-weight: 700;
+            background: linear-gradient(180deg, #fff 0%, #00d4ff 100%);
+            -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+            margin: 4px 0 2px; font-family: 'Consolas', monospace; line-height: 1.0;
+            white-space: nowrap; overflow: hidden;
+            letter-spacing: 1px;
+        }
+        .metric .trend { font-size: 10px; color: #4a6a8a; letter-spacing: 0.8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.1; margin-top: 1px; }
+        .metric.green .value { background: linear-gradient(180deg, #fff 0%, #4ade80 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+        .metric.red .value { background: linear-gradient(180deg, #fff 0%, #f87171 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+        .metric.purple .value { background: linear-gradient(180deg, #fff 0%, #a855f7 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+        .metric.yellow .value { background: linear-gradient(180deg, #fff 0%, #fbbf24 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+        .metric.pink .value { background: linear-gradient(180deg, #fff 0%, #ec4899 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+        .metric .icon {
+            font-size: 14px; opacity: 0.55; pointer-events: none;
+            position: absolute; right: 10px; top: 8px;
+            filter: drop-shadow(0 0 4px rgba(0, 212, 255, 0.3));
+        }
+
+        /* ===== 图表网格行 ===== */
+        .grid-row {
+            display: grid; gap: 10px; min-height: 0;
+            min-width: 0;  /* 防止grid item内容溢出 */
+        }
+        .row-1 { grid-template-columns: 1.4fr 1.6fr 3fr 1.6fr 1.4fr; }
+        .row-2 { grid-template-columns: 2.4fr 2.4fr 2.6fr 2.6fr; }
+        .row-3 { grid-template-columns: 1.4fr 2fr 2fr 2.2fr 2.4fr; }
+        .row-4 { grid-template-columns: 1.6fr 2.6fr 2fr 1.8fr 2fr; }
+        .dashboard:fullscreen .grid-row,
+        .dashboard:-webkit-full-screen .grid-row { gap: 12px; }
+
+        /* ===== 面板 ===== */
+        .panel {
+            background: linear-gradient(135deg, rgba(10, 20, 50, 0.72) 0%, rgba(6, 12, 32, 0.72) 100%);
+            border: 1px solid rgba(0, 212, 255, 0.12);
+            border-radius: 4px;
+            display: flex; flex-direction: column;
+            position: relative; overflow: hidden;
+            backdrop-filter: blur(8px);
+            transition: border-color 0.3s, box-shadow 0.3s;
+            min-height: 0;  /* 配合父级minmax确保可缩小 */
+            min-width: 0;
+        }
+        .panel:hover {
+            border-color: rgba(0, 212, 255, 0.28);
+            box-shadow: 0 0 20px rgba(0, 212, 255, 0.06);
+        }
+        .panel::before, .panel::after {
+            content: ''; position: absolute; width: 5px; height: 5px;
+            border: 1px solid rgba(0, 212, 255, 0.6); z-index: 2;
+        }
+        .panel::before { top: 0; left: 0; border-right: none; border-bottom: none; }
+        .panel::after { bottom: 0; right: 0; border-left: none; border-top: none; }
+        .panel .title {
+            display: flex; justify-content: space-between; align-items: center;
+            padding: 6px 12px;
+            background: linear-gradient(90deg, rgba(0, 212, 255, 0.05) 0%, transparent 80%);
+            border-bottom: 1px solid rgba(0, 212, 255, 0.08);
+            flex-shrink: 0;
+        }
+        .panel .title .name {
+            color: #00d4ff; font-size: 12px; font-weight: 600; letter-spacing: 1px;
+        }
+        .panel .title .name::before { content: '▸ '; color: #00d4ff; opacity: 0.5; }
+        .panel .title .extra {
+            color: #4a6a8a; font-size: 10px; letter-spacing: 0.5px;
+        }
+        .panel .chart { flex: 1; min-height: 0; width: 100%; }
+        .panel .body { flex: 1; overflow-y: auto; padding: 6px 10px; min-height: 0; }
+
+        /* ===== 表格 ===== */
+        .tech-table { width: 100%; border-collapse: collapse; font-size: 11px; }
+        .tech-table th {
+            color: #4a6a8a; font-weight: 500; text-align: left;
+            padding: 6px 8px; border-bottom: 1px solid rgba(0, 212, 255, 0.1);
+            position: sticky; top: 0; background: rgba(10, 20, 50, 0.95);
+        }
+        .tech-table td {
+            color: #a0b4d0; padding: 5px 8px;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.02);
+        }
+        .tech-table tr:hover td { background: rgba(0, 212, 255, 0.04); }
+        .ok { color: #4ade80; }
+        .err { color: #f87171; }
+
+        /* ===== 加载动画 ===== */
+        .loading-text {
+            display: flex; align-items: center; justify-content: center;
+            height: 100%; color: #4a6a8a; font-size: 11px;
+            text-align: center; padding: 10px;
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        .loading-text::before {
+            content: ''; display: inline-block; width: 12px; height: 12px;
+            border: 2px solid rgba(0, 212, 255, 0.15);
+            border-top-color: #00d4ff;
+            border-radius: 50%; margin-right: 6px;
+            animation: spin 0.8s linear infinite;
+        }
+
+        /* ===== 告警滚动 ===== */
+        .alert-feed { padding: 2px 0; }
+        .alert-item {
+            display: flex; align-items: center; gap: 6px;
+            padding: 5px 6px; margin-bottom: 3px;
+            background: rgba(248, 113, 113, 0.05);
+            border-left: 2px solid #f87171;
+            border-radius: 2px; font-size: 11px;
+        }
+        .alert-item .label { color: #a0b4d0; flex: 1; }
+        .alert-item .count { color: #f87171; font-weight: bold; }
+        .alert-item.ok { background: rgba(74, 222, 128, 0.05); border-left-color: #4ade80; }
+        .alert-item.ok .count { color: #4ade80; }
+
+        /* ===== 日志行 ===== */
+        .log-line {
+            padding: 3px 5px; font-family: 'Consolas', monospace; font-size: 10px;
+            color: #6a8aaa; border-bottom: 1px solid rgba(255, 255, 255, 0.02);
+            white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+        }
+        .log-line.err { color: #f87171; }
+        .log-line.warn { color: #fbbf24; }
+        .log-line.info { color: #6a8aaa; }
+
+        /* ===== 响应式 ===== */
+        /* 高视口时不要让顶部被压缩，向下减底部比例 */
+        @media (min-height: 1100px) {
+            .header h1 { font-size: 24px; letter-spacing: 5px; }
+            .header .sub { font-size: 11px; }
+            .metric { padding: 12px 16px 8px; }
+            .metric .value { font-size: 42px; }
+        }
+        @media (min-height: 900px) and (max-height: 1099px) {
+            .header h1 { font-size: 22px; letter-spacing: 4px; }
+            .header .sub { font-size: 10px; }
+            .metric .value { font-size: 40px; }
+        }
+        /* 视口偏小：用更紧凑的内边距和字号，但顶部自适应高度保持 */
+        @media (max-height: 800px) {
+            .dashboard {
+                grid-template-rows:
+                    auto
+                    minmax(95px, 0.95fr)
+                    minmax(120px, 1.1fr)
+                    minmax(95px, 0.85fr)
+                    minmax(80px, 0.7fr)
+                    minmax(70px, 0.5fr);
+                padding: 6px 10px 4px; gap: 6px;
+            }
+            .header h1 { font-size: 18px; letter-spacing: 3px; }
+            .header .sub { font-size: 8px; margin-top: 1px; }
+            .metric { padding: 6px 10px 4px; border-radius: 4px; }
+            .metric .value { font-size: 28px; margin: 2px 0; }
+            .metric .label { font-size: 11px; }
+            .panel .title { padding: 3px 8px; }
+            .panel .title .name { font-size: 10px; }
+            .header-actions button { padding: 3px 7px; font-size: 10px; }
+        }
+        /* 极小视口：隐藏 row-3/4 */
+        @media (max-height: 680px) {
+            .row-3, .row-4 { display: none; }
+            .dashboard {
+                grid-template-rows:
+                    auto
+                    minmax(90px, 1.1fr)
+                    minmax(160px, 1.2fr)
+                    minmax(120px, 0.9fr);
+                padding: 4px 8px 4px; gap: 4px;
+            }
+            .metric { padding: 4px 8px; }
+            .metric .value { font-size: 22px; }
+        }
+        @media (max-width: 1600px) {
+            .header h1 { font-size: 20px; }
+            .metric .value { font-size: 32px; }
+        }
+        @media (max-width: 1280px) {
+            .metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+            .row-1 { grid-template-columns: 1fr 1fr 2fr 1fr 1fr; }
+            .row-2 { grid-template-columns: 1fr 1fr; }
+            .row-3 { grid-template-columns: 1fr 1fr 1fr; }
+            .row-4 { grid-template-columns: 1fr 1fr 1fr; }
+        }
+
+        /* 全屏专属：指标行很大，metric 数值再放大 */
+        .dashboard:fullscreen .metric,
+        .dashboard:-webkit-full-screen .metric {
+            padding: 14px 18px 10px;
+            border-radius: 8px;
+        }
+        .dashboard:fullscreen .metric .value,
+        .dashboard:-webkit-full-screen .metric .value {
+            font-size: 48px;
+            margin: 6px 0 4px;
+        }
+        .dashboard:fullscreen .metric .label,
+        .dashboard:-webkit-full-screen .metric .label {
+            font-size: 13px;
+            letter-spacing: 2px;
+        }
+        .dashboard:fullscreen .metric .trend,
+        .dashboard:-webkit-full-screen .metric .trend {
+            font-size: 11px;
+            letter-spacing: 1px;
+        }
+        .dashboard:fullscreen .metric .icon,
+        .dashboard:-webkit-full-screen .metric .icon {
+            font-size: 16px;
+            right: 14px; top: 12px;
+        }
+    </style>
+</head>
+<body>
+    <div class="top-bar"></div>
+    <div class="scan-line"></div>
+
+    <div class="dashboard" id="dashboard-box">
+        <!-- 标题栏（含操作按钮） -->
+        <div class="header">
+            <div>
+                <h1>NETWORK INTELLIGENCE CENTER</h1>
+                <div class="sub">网络运行态势感知 · 智能运维可视化 · CYBER DEFENSE PLATFORM</div>
+            </div>
+            <div class="meta">
+                <div class="live"><span class="live-dot"></span>实时数据流</div>
+                <div class="time" id="header-time">--:--:--</div>
+                <div class="header-actions">
+                    <button onclick="window.location.href='/'">← 返回</button>
+                    <button id="btn-discover-topo" onclick="discoverAllTopology()">🌐 拓扑</button>
+                    <button onclick="location.reload()">↻ 刷新</button>
+                    <button onclick="toggleFullscreen()">⛶ 全屏</button>
+                    <button onclick="doLogout()">🚪 退出</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- 顶部指标 -->
+        <div class="metrics">
+            <div class="metric"><div class="icon">🖥️</div><div class="label">设备总数</div><div class="value" id="m-devices">0</div><div class="trend">TOTAL DEVICES</div></div>
+            <div class="metric green"><div class="icon">✅</div><div class="label">在线设备</div><div class="value" id="m-online">0</div><div class="trend">ONLINE / <span id="m-online-rate">0%</span></div></div>
+            <div class="metric yellow"><div class="icon">💾</div><div class="label">配置备份总数</div><div class="value" id="m-total">0</div><div class="trend">BACKUP COUNT</div></div>
+            <div class="metric green"><div class="icon">✔</div><div class="label">配置备份成功</div><div class="value" id="m-success">0</div><div class="trend">SUCCESS RATE <span id="m-success-rate">0%</span></div></div>
+            <div class="metric red"><div class="icon">✕</div><div class="label">配置备份失败</div><div class="value" id="m-failed">0</div><div class="trend">FAILED</div></div>
+            <div class="metric purple"><div class="icon">📋</div><div class="label">定时任务</div><div class="value" id="m-schedules">0</div><div class="trend"><span id="m-schedules-on">0</span> 运行中</div></div>
+        </div>
+
+        <!-- Row 1: 健康度 + 状态饼 + 3D拓扑 + 厂商雷达 + 液体填充 -->
+        <div class="grid-row row-1">
+            <div class="panel"><div class="title"><span class="name">系统健康度</span><span class="extra" id="health-label">SCANNING</span></div><div class="chart" id="chart-gauge-health"></div></div>
+            <div class="panel"><div class="title"><span class="name">设备状态分布</span><span class="extra" id="status-total-info">共 0 台</span></div><div class="chart" id="chart-pie-status"></div></div>
+            <div class="panel"><div class="title"><span class="name">设备 3D 拓扑</span><span class="extra" id="topo-info">3D · DRAG TO ROTATE</span></div><div class="chart" id="chart-3d-topo"></div></div>
+            <div class="panel"><div class="title"><span class="name">厂商性能雷达</span><span class="extra">VENDOR RADAR</span></div><div class="chart" id="chart-radar-vendor"></div></div>
+            <div class="panel"><div class="title"><span class="name">健康指数</span><span class="extra" id="liquid-info">HEALTH</span></div><div class="chart" id="chart-liquid-fill"></div></div>
+        </div>
+
+        <!-- Row 2: 力导向 + 趋势折线 + 矩形树图 + 时段热力图 -->
+        <div class="grid-row row-2">
+            <div class="panel"><div class="title"><span class="name">力导向拓扑图</span><span class="extra" id="force-info">FORCE GRAPH</span></div><div class="chart" id="chart-force-graph"></div></div>
+            <div class="panel"><div class="title"><span class="name">配置备份趋势</span><span class="extra">LAST 7 DAYS</span></div><div class="chart" id="chart-line-trend"></div></div>
+            <div class="panel"><div class="title"><span class="name">机房·设备矩阵</span><span class="extra" id="treemap-info">--</span></div><div class="chart" id="chart-treemap"></div></div>
+            <div class="panel"><div class="title"><span class="name">时段活跃度热力图</span><span class="extra">HOUR × WEEK</span></div><div class="chart" id="chart-heatmap"></div></div>
+        </div>
+
+        <!-- Row 3: 协议环形 + 桑基图 + 词云 + 连接矩阵 + 玫瑰图 -->
+        <div class="grid-row row-3">
+            <div class="panel"><div class="title"><span class="name">协议分布</span><span class="extra">PROTOCOL</span></div><div class="chart" id="chart-protocol"></div></div>
+            <div class="panel"><div class="title"><span class="name">备份流程 · 桑基图</span><span class="extra">SANKEY FLOW</span></div><div class="chart" id="chart-sankey-flow"></div></div>
+            <div class="panel"><div class="title"><span class="name">IP 分布词云</span><span class="extra">WORDCLOUD</span></div><div class="chart" id="chart-wordcloud"></div></div>
+            <div class="panel"><div class="title"><span class="name">设备连接矩阵</span><span class="extra" id="matrix-info">MATRIX</span></div><div class="chart" id="chart-matrix"></div></div>
+            <div class="panel"><div class="title"><span class="name">设备类型玫瑰图</span><span class="extra">VENDOR ROSE</span></div><div class="chart" id="chart-rose-vendor"></div></div>
+        </div>
+
+        <!-- Row 4: 时长仪表 + 告警 + 记录 + 日志 + 拓扑树 -->
+        <div class="grid-row row-4">
+            <div class="panel"><div class="title"><span class="name">备份时长分布</span><span class="extra">DURATION</span></div><div class="chart" id="chart-gauge-bucket"></div></div>
+            <div class="panel"><div class="title"><span class="name">告警总览</span><span class="extra" id="alert-count">0 告警</span></div><div class="body" id="alert-feed-body"><div class="loading-text">加载中...</div></div></div>
+            <div class="panel"><div class="title"><span class="name">最近备份记录</span><span class="extra">LAST 8</span></div><div class="body" style="padding:0;"><table class="tech-table"><thead><tr><th>时间</th><th>设备</th><th>IP</th><th>状态</th><th>耗时</th></tr></thead><tbody id="recent-tbody"><tr><td colspan="5" class="loading-text" style="padding:20px;">加载中...</td></tr></tbody></table></div></div>
+            <div class="panel"><div class="title"><span class="name">系统日志</span><span class="extra">LOGS</span></div><div class="body" id="system-log-body"><div class="loading-text">加载中...</div></div></div>
+            <div class="panel"><div class="title"><span class="name">机房·设备拓扑树</span><span class="extra" id="tree-info">--</span></div><div class="chart" id="chart-tree"></div></div>
+        </div>
+    </div>
+
+    <script>
+        // ========== 通用函数 ==========
+        async function api(method, path, body) {
+            try {
+                const opts = { method, headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin' };
+                if (body) opts.body = JSON.stringify(body);
+                const res = await fetch(path, opts);
+                if (res.status === 401) { window.location.href = '/login'; return { code: 401 }; }
+                return await res.json();
+            } catch (e) { return { code: -1, message: e.message }; }
+        }
+
+        async function checkAuth() {
+            const res = await api('GET', '/api/auth/me');
+            if (res.code !== 0) { window.location.href = '/login'; return false; }
+            return true;
+        }
+
+        async function doLogout() {
+            await api('POST', '/api/auth/logout');
+            window.location.href = '/login';
+        }
+
+        async function discoverAllTopology() {
+            const btn = document.getElementById('btn-discover-topo');
+            if (!btn || btn.disabled) return;
+            if (!confirm('将对所有启用设备进行邻居发现（LLDP/CDP），可能需要较长时间。继续？')) return;
+            btn.disabled = true; btn.textContent = '⏳ 发现中...';
+            try {
+                const res = await api('POST', '/api/topology/discover_all', {});
+                if (res.code === 0) {
+                    const d = res.data;
+                    alert(`拓扑发现完成：成功 ${d.success}/${d.total} 台，失败 ${d.failed} 台`);
+                    topologyData = null; // 强制刷新拓扑缓存
+                    loadTopologyAndRender();
+                } else { alert(res.message || '拓扑发现失败'); }
+            } catch(e) { alert('拓扑发现出错: ' + e.message); }
+            btn.disabled = false; btn.textContent = '🌐 拓扑';
+        }
+
+        function escapeHtml(t) {
+            const d = document.createElement('div');
+            d.textContent = t == null ? '' : t;
+            return d.innerHTML;
+        }
+
+        const VENDOR_LABEL = {
+            huawei: '华为', h3c: 'H3C', cisco: 'Cisco', cisco_ios: 'Cisco',
+            cisco_nxos: 'Cisco NX-OS', cisco_asa: 'Cisco ASA',
+            ruijie: '锐捷', zte: '中兴', juniper: 'Juniper', juniper_junos: 'Juniper',
+            fortinet: 'Fortinet', hp: 'HP', dell: 'Dell', arista: 'Arista',
+            paloalto: 'Palo Alto', f5: 'F5', mikrotik: 'MikroTik',
+            ubiquiti: 'Ubiquiti', hillstone: '山石', raisecom: '瑞斯康达',
+            maipu: '迈普', huawei_vrp: '华为', huawei_vrpv8: '华为', other: '其他'
+        };
+        function vendorLabel(v) { return VENDOR_LABEL[v] || v; }
+
+        // ========== ECharts 实例管理 ==========
+        const charts = {};
+        function getChart(id, is3D = false) {
+            if (!charts[id]) {
+                const el = document.getElementById(id);
+                if (!el) return null;
+                charts[id] = echarts.init(el, null, is3D ? { renderer: 'canvas' } : null);
+            }
+            return charts[id];
+        }
+
+        const TECH_COLORS = ['#00d4ff', '#4ade80', '#fbbf24', '#a855f7', '#ec4899', '#22d3ee', '#fb923c', '#f87171', '#10b981', '#6366f1'];
+        const TOOLTIP_STYLE = {
+            backgroundColor: 'rgba(8,16,40,0.95)',
+            borderColor: 'rgba(0, 212, 255, 0.5)',
+            borderWidth: 1,
+            textStyle: { color: '#e0e8f0', fontSize: 12 }
+        };
+
+        // ========== 数据状态 ==========
+        let dashboardData = null;
+        let topologyData = null;       // 拓扑数据缓存（去重：3D拓扑/力导向/连接矩阵共享）
+        let topologyLoading = false;
+        let logData = null;            // 日志数据缓存
+
+        // ========== 数据加载 ==========
+        async function loadCoreData() {
+            const [devs, stats, recs, scheds, statusRes] = await Promise.all([
+                api('GET', '/api/devices'),
+                api('GET', '/api/config_stats'),
+                api('GET', '/api/config_records?limit=500'),
+                api('GET', '/api/schedules'),
+                api('GET', '/api/devices/status_cache'),
+            ]);
+            dashboardData = { devs, stats, recs, scheds, statusRes };
+            return dashboardData;
+        }
+
+        async function loadTopologyData() {
+            if (topologyLoading) return topologyData;
+            topologyLoading = true;
+            try {
+                const res = await api('GET', '/api/topology');
+                topologyData = res.code === 0 ? res.data : { devices: [], links: [], adjacency: {} };
+            } catch(e) {
+                topologyData = { devices: [], links: [], adjacency: {} };
+            }
+            topologyLoading = false;
+            return topologyData;
+        }
+
+        async function loadLogData() {
+            try {
+                const res = await api('GET', '/api/logs');
+                if (res.code === 0 && res.data && res.data.length) {
+                    const latest = res.data[0];
+                    const content = await api('GET', '/api/logs/' + encodeURIComponent(latest.name) + '?limit=12');
+                    logData = content.code === 0 ? content.data : [];
+                } else { logData = []; }
+            } catch(e) { logData = []; }
+            return logData;
+        }
+
+        // ========== 分批渲染（性能优化：避免主线程阻塞） ==========
+        function renderBatch(fnList, startIndex) {
+            const batchSize = 5;
+            const end = Math.min(startIndex + batchSize, fnList.length);
+            for (let i = startIndex; i < end; i++) {
+                try { fnList[i](); } catch(e) { console.warn('Render error:', e); }
+            }
+            if (end < fnList.length) {
+                requestAnimationFrame(() => renderBatch(fnList, end));
+            }
+        }
+
+        // ========== 时钟 ==========
+        function renderHeader() {
+            const now = new Date();
+            document.getElementById('header-time').textContent = now.toLocaleString('zh-CN', { hour12: false });
+        }
+
+        // ========== 指标卡片 ==========
+        function renderMetrics() {
+            const { devs, stats, scheds, statusRes } = dashboardData;
+            const devices = devs.code === 0 ? devs.data : [];
+            const statData = stats.code === 0 ? stats.data : { total: 0, success: 0, failed: 0 };
+            const schedules = scheds.code === 0 ? scheds.data : [];
+            const statusMap = {};
+            if (statusRes.code === 0 && statusRes.data) statusRes.data.forEach(s => statusMap[s.device_id] = s);
+            let online = 0;
+            devices.forEach(d => {
+                if (!d.is_enabled) return;
+                const s = statusMap[d.id];
+                if (s && s.status === 'online') online++;
+            });
+            document.getElementById('m-devices').textContent = devices.length;
+            document.getElementById('m-online').textContent = online;
+            document.getElementById('m-online-rate').textContent = devices.length ? Math.round(online / devices.length * 100) + '%' : '0%';
+            document.getElementById('m-total').textContent = statData.total;
+            document.getElementById('m-success').textContent = statData.success;
+            document.getElementById('m-failed').textContent = statData.failed;
+            document.getElementById('m-success-rate').textContent = statData.total ? Math.round(statData.success / statData.total * 100) + '%' : '0%';
+            document.getElementById('m-schedules').textContent = schedules.length;
+            document.getElementById('m-schedules-on').textContent = schedules.filter(s => s.is_enabled).length;
+        }
+
+        // 1. 系统健康度仪表盘
+        function renderGaugeHealth() {
+            const { stats, devs, statusRes } = dashboardData;
+            const devices = devs.code === 0 ? devs.data : [];
+            const statData = stats.code === 0 ? stats.data : { total: 0, success: 0, failed: 0 };
+            const successRate = statData.total ? Math.round((statData.success / statData.total) * 100) : 100;
+            const enabled = devices.filter(d => d.is_enabled);
+            const statusMap = {};
+            if (statusRes.code === 0 && statusRes.data) statusRes.data.forEach(s => statusMap[s.device_id] = s);
+            let onlineCount = 0;
+            enabled.forEach(d => { const s = statusMap[d.id]; if (s && s.status === 'online') onlineCount++; });
+            const onlineRate = enabled.length ? Math.round((onlineCount / enabled.length) * 100) : 100;
+            const health = Math.round(successRate * 0.6 + onlineRate * 0.4);
+            let color = '#4ade80', label = '优秀 EXCELLENT';
+            if (health < 90) { color = '#fbbf24'; label = '良好 GOOD'; }
+            if (health < 70) { color = '#fb923c'; label = '警告 WARN'; }
+            if (health < 50) { color = '#f87171'; label = '严重 CRITICAL'; }
+            document.getElementById('health-label').textContent = label;
+            const chart = getChart('chart-gauge-health');
+            if (!chart) return;
+            chart.setOption({
+                tooltip: { ...TOOLTIP_STYLE, formatter: '{b}: {c}%' },
+                series: [{
+                    type: 'gauge', startAngle: 220, endAngle: -40, min: 0, max: 100,
+                    center: ['50%', '60%'], radius: '85%',
+                    progress: { show: true, width: 14, itemStyle: { color: color } },
+                    axisLine: { lineStyle: { width: 14, color: [[1, 'rgba(0, 212, 255, 0.12)']] } },
+                    axisTick: { show: false }, splitLine: { show: false }, axisLabel: { show: false },
+                    pointer: { show: false }, anchor: { show: false }, title: { show: false },
+                    detail: { valueAnimation: true, offsetCenter: [0, '5%'], fontSize: 28, fontWeight: 700, color: color, formatter: '{value}%' },
+                    data: [{ value: health, name: '健康度' }]
+                }, {
+                    type: 'gauge', startAngle: 220, endAngle: -40, min: 0, max: 100,
+                    center: ['50%', '60%'], radius: '90%',
+                    progress: { show: false }, axisLine: { show: false }, splitLine: { show: false },
+                    axisLabel: { show: false }, pointer: { show: false }, anchor: { show: false }, title: { show: false },
+                    detail: { offsetCenter: [0, '90%'], fontSize: 10, color: '#4a6a8a', formatter: '健康指数\nHEALTH SCORE' },
+                    data: [{ value: 0 }]
+                }]
+            });
+        }
+
+        // 2. 设备状态分布饼图
+        function renderPieStatus() {
+            const { devs, statusRes } = dashboardData;
+            const devices = devs.code === 0 ? devs.data : [];
+            const statusMap = {};
+            if (statusRes.code === 0 && statusRes.data) statusRes.data.forEach(s => statusMap[s.device_id] = s);
+            const counts = { online: 0, unknown: 0, disabled: 0, offline: 0, failure: 0 };
+            devices.forEach(d => {
+                if (!d.is_enabled) { counts.disabled++; return; }
+                const s = statusMap[d.id];
+                if (s && s.status === 'online') counts.online++;
+                else if (s && (s.status === 'auth_failure' || s.status === 'port_closed')) counts.failure++;
+                else if (s && s.status === 'offline') counts.offline++;
+                else counts.unknown++;
+            });
+            const data = [
+                { name: '在线', value: counts.online, itemStyle: { color: '#4ade80' } },
+                { name: '认证/端口异常', value: counts.failure, itemStyle: { color: '#f87171' } },
+                { name: '离线', value: counts.offline, itemStyle: { color: '#fb923c' } },
+                { name: '未检测', value: counts.unknown, itemStyle: { color: '#94a3b8' } },
+                { name: '已禁用', value: counts.disabled, itemStyle: { color: '#475569' } },
+            ].filter(d => d.value > 0);
+            document.getElementById('status-total-info').textContent = '共 ' + devices.length + ' 台';
+            const chart = getChart('chart-pie-status');
+            if (!chart) return;
+            chart.setOption({
+                tooltip: { ...TOOLTIP_STYLE, trigger: 'item' },
+                legend: { bottom: 0, textStyle: { color: '#94a3b8', fontSize: 10 }, itemWidth: 8, itemHeight: 8, itemGap: 6 },
+                series: [{
+                    type: 'pie', radius: ['38%', '68%'], center: ['50%', '45%'],
+                    avoidLabelOverlap: true,
+                    itemStyle: { borderRadius: 3, borderColor: '#020412', borderWidth: 2 },
+                    label: { color: '#d8e3f0', fontSize: 10, formatter: '{b}\n{d}%' },
+                    labelLine: { lineStyle: { color: '#4a6a8a' }, length: 6, length2: 6 },
+                    data: data,
+                    emphasis: { itemStyle: { shadowBlur: 15, shadowColor: 'rgba(0,212,255,0.5)' }, scaleSize: 4 }
+                }]
+            });
+        }
+
+        // 3. 厂商性能雷达图
+        function renderRadarVendor() {
+            const { devs, recs } = dashboardData;
+            const devices = devs.code === 0 ? devs.data : [];
+            const records = recs.code === 0 ? recs.data : [];
+            const stats = {};
+            devices.forEach(d => {
+                const v = d.vendor || 'other';
+                if (!stats[v]) stats[v] = { count: 0, success: 0, failed: 0, totalDur: 0, recCount: 0 };
+                stats[v].count++;
+            });
+            records.forEach(r => {
+                if (!r.device_name) return;
+                const dev = devices.find(d => d.name === r.device_name);
+                if (!dev) return;
+                const v = dev.vendor || 'other';
+                if (!stats[v]) return;
+                stats[v].recCount++; stats[v].totalDur += (r.duration_seconds || 0);
+                if (r.status === 'success') stats[v].success++;
+                else if (r.status === 'failed') stats[v].failed++;
+            });
+            const top = Object.entries(stats)
+                .map(([k, v]) => ({ vendor: k, count: v.count,
+                    successRate: v.success + v.failed ? (v.success / (v.success + v.failed)) * 100 : 100,
+                    avgDur: v.recCount ? v.totalDur / v.recCount : 0 }))
+                .sort((a, b) => b.count - a.count).slice(0, 5);
+            if (!top.length) top.push({ vendor: 'huawei', count: 0, successRate: 100, avgDur: 0 });
+            const indicators = top.map(t => ({ name: vendorLabel(t.vendor), max: 100 }));
+            const successValues = top.map(t => Math.round(t.successRate));
+            const coverageValues = top.map(t => Math.min(100, t.count * 5));
+            const chart = getChart('chart-radar-vendor');
+            if (!chart) return;
+            chart.setOption({
+                tooltip: { ...TOOLTIP_STYLE },
+                legend: { data: ['成功率 %', '设备覆盖 %'], bottom: 0, textStyle: { color: '#94a3b8', fontSize: 9 }, itemWidth: 8, itemHeight: 8 },
+                radar: {
+                    indicator: indicators, center: ['50%', '50%'], radius: '60%', splitNumber: 4,
+                    axisName: { color: '#b0c4de', fontSize: 9 },
+                    splitLine: { lineStyle: { color: 'rgba(0, 212, 255, 0.12)' } },
+                    splitArea: { areaStyle: { color: ['rgba(0,212,255,0.01)', 'rgba(0,212,255,0.03)'] } },
+                    axisLine: { lineStyle: { color: 'rgba(0, 212, 255, 0.15)' } }
+                },
+                series: [{
+                    type: 'radar', data: [
+                        { value: successValues, name: '成功率 %', lineStyle: { color: '#4ade80', width: 2 }, areaStyle: { color: 'rgba(74, 222, 128, 0.15)' }, itemStyle: { color: '#4ade80' } },
+                        { value: coverageValues, name: '设备覆盖 %', lineStyle: { color: '#00d4ff', width: 2 }, areaStyle: { color: 'rgba(0, 212, 255, 0.15)' }, itemStyle: { color: '#00d4ff' } }
+                    ]
+                }]
+            });
+        }
+
+        // 4. 机房·设备拓扑树
+        function renderTree() {
+            const { devs } = dashboardData;
+            const devices = devs.code === 0 ? devs.data : [];
+            const dcMap = {};
+            devices.forEach(d => {
+                const dc = d.datacenter || '未分配';
+                if (!dcMap[dc]) dcMap[dc] = { vendors: {} };
+                const v = d.vendor || 'other';
+                if (!dcMap[dc].vendors[v]) dcMap[dc].vendors[v] = [];
+                dcMap[dc].vendors[v].push(d);
+            });
+            const data = Object.entries(dcMap).map(([dc, info], i) => ({
+                name: dc, value: Object.values(info.vendors).reduce((s, v) => s + v.length, 0),
+                itemStyle: { color: TECH_COLORS[i % TECH_COLORS.length] },
+                children: Object.entries(info.vendors).map(([v, dlist], j) => ({
+                    name: vendorLabel(v) + ' (' + dlist.length + ')', value: dlist.length,
+                    itemStyle: { color: TECH_COLORS[(i + j + 1) % TECH_COLORS.length] },
+                    children: dlist.map(d => ({ name: d.name, value: 1, itemStyle: { color: d.is_enabled ? TECH_COLORS[(i + j) % TECH_COLORS.length] : '#475569' } }))
+                }))
+            }));
+            document.getElementById('tree-info').textContent = Object.keys(dcMap).length + ' 机房 · ' + devices.length + ' 设备';
+            const chart = getChart('chart-tree');
+            if (!chart) return;
+            chart.setOption({
+                tooltip: { trigger: 'item', triggerOn: 'mousemove', ...TOOLTIP_STYLE },
+                series: [{
+                    type: 'tree', data: [{ name: '网络设备', children: data }],
+                    top: '2%', left: '8%', bottom: '2%', right: '12%',
+                    symbolSize: 8, orient: 'LR', edgeShape: 'polyline', roam: true, initialTreeDepth: 2,
+                    expandAndCollapse: true,
+                    label: { color: '#d8e3f0', fontSize: 10, position: 'left', verticalAlign: 'middle', align: 'right' },
+                    leaves: { label: { position: 'right', align: 'left' } },
+                    lineStyle: { color: 'rgba(0, 212, 255, 0.25)', width: 1, curveness: 0.5 },
+                    itemStyle: { borderColor: '#00d4ff', borderWidth: 1 },
+                    emphasis: { focus: 'descendant', itemStyle: { borderColor: '#00f0ff', borderWidth: 2, shadowBlur: 8, shadowColor: 'rgba(0,212,255,0.5)' } }
+                }]
+            });
+        }
+
+        function deviceRole(d) {
+            // 根据设备类型分配网络角色层（核心/汇聚/接入）
+            const t = (d.device_type || '').toLowerCase();
+            const name = (d.name || '').toLowerCase();
+            const v = (d.vendor || '').toLowerCase();
+            // 防火墙和路由器归为核心层
+            if (t.includes('firewall') || t.includes('防火墙') || t.includes('router') || t.includes('路由')
+                || name.includes('fw') || name.includes('防火墙') || name.includes('core') || name.includes('核心')
+                || name.includes('rt') || name.includes('路由')) {
+                return { role: 'core', z: 24, label: '核心' };
+            }
+            // 汇聚交换机
+            if (t.includes('aggregation') || t.includes('汇聚') || t.includes('三层') || t.includes('layer3')
+                || name.includes('agg') || name.includes('汇聚') || name.includes('三层') || name.includes('core-sw')) {
+                return { role: 'aggregation', z: 0, label: '汇聚' };
+            }
+            // 默认接入层
+            return { role: 'access', z: -24, label: '接入' };
+        }
+
+        // 5. 设备 3D 拓扑图（按网络角色分层：核心 → 汇聚 → 接入）
+        function render3DTopo() {
+            const topo = topologyData;
+            const { devs } = dashboardData || {};
+            const fallbackDevices = devs && devs.code === 0 ? devs.data : [];
+            const devices = (topo && topo.devices && topo.devices.length) ? topo.devices : fallbackDevices;
+            if (!devices || !devices.length) return render3DTopoFallback();
+            const links = (topo && topo.links) || [];
+
+            // 按角色分组
+            const byRole = { core: [], aggregation: [], access: [] };
+            devices.forEach(d => { const r = deviceRole(d); d.__role = r; (byRole[r.role] = byRole[r.role] || []).push(d); });
+
+            // 按数据中心细化分组：在每个层内，按数据中心分簇
+            const dcSet = new Set(); devices.forEach(d => dcSet.add(d.datacenter || '默认机房'));
+            const dcList = Array.from(dcSet).sort();
+
+            // 计算节点3D坐标
+            const nodes = []; const nodeIndex = {};
+            const Z_BY_ROLE = { core: 28, aggregation: 0, access: -28 };
+            const ROLE_COLOR = { core: '#00f0ff', aggregation: '#4ade80', access: '#a855f7' };
+            const ROLE_SHAPE = { core: 'diamond', aggregation: 'sphere', access: 'cylinder' };
+
+            // 每个层整体占位（X-Y平面）
+            const planeW = 140, planeD = 80;
+            dcList.forEach((dc, dcIdx) => {
+                // 该机房的中心点（在X-Y平面布置机房位置）
+                const dcCenterX = (dcIdx % 4) * (planeW + 20) - ((dcList.length - 1) * (planeW + 20)) / 2;
+                const dcCenterY = Math.floor(dcIdx / 4) * (planeD + 25) - 30;
+                ['core', 'aggregation', 'access'].forEach(role => {
+                    const list = byRole[role].filter(d => (d.datacenter || '默认机房') === dc);
+                    list.forEach((d, i) => {
+                        const angle = (i / Math.max(1, list.length)) * Math.PI * 2;
+                        const r = list.length === 1 ? 0 : 8 + (i % 3) * 4;
+                        const x = dcCenterX + Math.cos(angle) * r * 2.2;
+                        const y = dcCenterY + Math.sin(angle) * r * 1.8;
+                        const z = Z_BY_ROLE[role];
+                        const idx = nodes.length;
+                        nodeIndex[d.id] = idx;
+                        const statusColor = d.is_enabled ? ROLE_COLOR[role] : '#475569';
+                        nodes.push({
+                            name: d.name + (d.ip ? '\n' + d.ip : ''),
+                            value: [x, y, z],
+                            deviceId: d.id,
+                            dc: dc,
+                            role: role,
+                            itemStyle: { color: statusColor, borderColor: '#fff', borderWidth: 1, opacity: 0.95,
+                                shadowBlur: 12, shadowColor: statusColor },
+                            symbolSize: role === 'core' ? 26 : (role === 'aggregation' ? 20 : 14),
+                            label: {
+                                show: true, position: 'top', distance: 4,
+                                formatter: (params) => {
+                                    const nd = devices.find(x => x.id === params.data.deviceId);
+                                    return nd ? nd.name : '';
+                                },
+                                color: '#d8e3f0', fontSize: 9, fontWeight: 500,
+                                textBorderColor: '#020412', textBorderWidth: 2
+                            }
+                        });
+                    });
+                });
+            });
+
+            // 边：根据LLDP/CDP发现
+            const edges = [];
+            (links || []).forEach(l => {
+                const a = nodeIndex[l.source], b = nodeIndex[l.target];
+                if (a !== undefined && b !== undefined) edges.push([a, b]);
+            });
+
+            // 边样式：根据两端角色层级决定颜色
+            const edgesData = edges.map(([a, b]) => {
+                const na = nodes[a], nb = nodes[b];
+                const isHi = (na.role === 'core' && nb.role === 'aggregation')
+                          || (na.role === 'aggregation' && nb.role === 'core')
+                          || (na.role === 'aggregation' && nb.role === 'access')
+                          || (na.role === 'access' && nb.role === 'aggregation');
+                return {
+                    source: a, target: b,
+                    lineStyle: {
+                        color: isHi ? '#00f0ff' : 'rgba(0,212,255,0.35)',
+                        width: isHi ? 2 : 1,
+                        opacity: isHi ? 0.85 : 0.5
+                    }
+                };
+            });
+
+            // 机房区域：用 graphic 组件画出每个机房的占地区域
+            const graphicAreas = dcList.map((dc, i) => {
+                const x = (i % 4) * (planeW + 20) - ((dcList.length - 1) * (planeW + 20)) / 2;
+                const y = Math.floor(i / 4) * (planeD + 25) - 30;
+                return [
+                    // 底部矩形标识机房区域
+                    {
+                        type: 'group', position: [x - 28, y - 18, -32],
+                        children: [{
+                            type: 'rect', shape: { width: 220, height: 70 },
+                            style: { fill: 'rgba(0, 212, 255, 0.04)', stroke: 'rgba(0, 212, 255, 0.3)', lineWidth: 1 },
+                            invisible: false
+                        }]
+                    },
+                    // 机房标签
+                    {
+                        type: 'group', position: [x - 30, y - 18, -30],
+                        children: [{
+                            type: 'text',
+                            style: { text: '🏢 ' + dc, fill: '#00d4ff', font: 'bold 13px sans-serif',
+                                textBackgroundColor: 'rgba(2,4,18,0.8)', textPadding: [4, 8] }
+                        }]
+                    }
+                ];
+            }).flat();
+
+            // 层分隔标签
+            const layerLabels = [
+                { z: 28, text: '核心层 CORE', color: '#00f0ff' },
+                { z: 0, text: '汇聚层 AGGREGATION', color: '#4ade80' },
+                { z: -28, text: '接入层 ACCESS', color: '#a855f7' }
+            ].map(layer => ({
+                type: 'group', position: [-((dcList.length - 1) * (planeW + 20)) / 2 - 30, -50, layer.z],
+                children: [{
+                    type: 'text',
+                    style: { text: layer.text, fill: layer.color, font: 'bold 14px sans-serif',
+                        textBackgroundColor: 'rgba(2,4,18,0.85)', textPadding: [6, 10] }
+                }]
+            }));
+
+            const topoInfo = document.getElementById('topo-info');
+            if (topoInfo) topoInfo.textContent = `${nodes.length} 节点 · ${edgesData.length} 链路 · 3D 分层`;
+
+            const chart = getChart('chart-3d-topo', true);
+            if (!chart) return;
+            chart.setOption({
+                tooltip: { ...TOOLTIP_STYLE, formatter: p => p.name || '' },
+                xAxis3D: { type: 'value', min: -((dcList.length) * 80), max: (dcList.length) * 80, axisLine: { lineStyle: { color: 'rgba(0, 212, 255, 0.2)' } }, axisLabel: { show: false }, splitLine: { lineStyle: { color: 'rgba(0,212,255,0.04)' } } },
+                yAxis3D: { type: 'value', min: -100, max: 100, axisLine: { lineStyle: { color: 'rgba(0, 212, 255, 0.2)' } }, axisLabel: { show: false }, splitLine: { lineStyle: { color: 'rgba(0,212,255,0.04)' } } },
+                zAxis3D: { type: 'value', min: -35, max: 35, axisLine: { lineStyle: { color: 'rgba(0, 212, 255, 0.2)' } }, axisLabel: { show: false }, splitLine: { show: false } },
+                grid3D: {
+                    boxWidth: 280, boxDepth: 160, boxHeight: 70,
+                    viewControl: { projection: 'perspective', alpha: 18, beta: 25, distance: 320,
+                        autoRotate: true, autoRotateDirection: 'cw', autoRotateSpeed: 6,
+                        minDistance: 180, maxDistance: 500 },
+                    light: { main: { intensity: 1.5, shadow: true, alpha: 40 }, ambient: { intensity: 0.5 } },
+                    environment: 'auto'
+                },
+                series: [
+                    {
+                        type: 'scatter3D', data: nodes,
+                        symbolSize: n => n.symbolSize || 16,
+                        itemStyle: { opacity: 0.95, borderColor: '#fff', borderWidth: 1 },
+                        label: {
+                            show: true, position: 'top', distance: 4,
+                            formatter: p => {
+                                const d = devices.find(x => x.id === p.data.deviceId);
+                                return d ? d.name : '';
+                            },
+                            color: '#d8e3f0', fontSize: 10, fontWeight: 500,
+                            textBorderColor: '#020412', textBorderWidth: 2
+                        },
+                        emphasis: { itemStyle: { color: '#00f0ff', borderColor: '#fff', borderWidth: 2, shadowBlur: 20, shadowColor: '#00f0ff' } }
+                    },
+                    {
+                        type: 'graph3D', data: nodes, links: edgesData,
+                        lineStyle: { color: 'rgba(0,212,255,0.4)', width: 2, opacity: 0.6 },
+                        emphasis: { lineStyle: { color: '#00f0ff', width: 3, opacity: 1 } },
+                        itemStyle: { opacity: 0 }, label: { show: false }
+                    }
+                ]
+            });
+            // 机房标签作为 overlay（不通过 graph3D）
+            try {
+                const chartInst = charts['chart-3d-topo'];
+                if (chartInst) {
+                    // 用 setOption 叠加 graphic 组件
+                    chartInst.setOption({ graphic: { elements: [...graphicAreas, ...layerLabels] } });
+                }
+            } catch(e) {}
+        }
+
+        function render3DTopoFallback() {
+            const { devs } = dashboardData;
+            const devices = devs.code === 0 ? devs.data : [];
+            if (!devices.length) {
+                const c = getChart('chart-3d-topo', true);
+                if (c) c.setOption({ series: [{ type: 'scatter3D', data: [] }, { type: 'graph3D', data: [], links: [] }] });
+                return;
+            }
+            // 与主函数一致的分层布局
+            const byRole = { core: [], aggregation: [], access: [] };
+            devices.forEach(d => { const r = deviceRole(d); d.__role = r; (byRole[r.role] = byRole[r.role] || []).push(d); });
+            const dcSet = new Set(); devices.forEach(d => dcSet.add(d.datacenter || '默认机房'));
+            const dcList = Array.from(dcSet).sort();
+            const Z_BY_ROLE = { core: 28, aggregation: 0, access: -28 };
+            const ROLE_COLOR = { core: '#00f0ff', aggregation: '#4ade80', access: '#a855f7' };
+            const nodes = [];
+            const planeW = 140, planeD = 80;
+            dcList.forEach((dc, dcIdx) => {
+                const dcCenterX = (dcIdx % 4) * (planeW + 20) - ((dcList.length - 1) * (planeW + 20)) / 2;
+                const dcCenterY = Math.floor(dcIdx / 4) * (planeD + 25) - 30;
+                ['core', 'aggregation', 'access'].forEach(role => {
+                    const list = byRole[role].filter(d => (d.datacenter || '默认机房') === dc);
+                    list.forEach((d, i) => {
+                        const angle = (i / Math.max(1, list.length)) * Math.PI * 2;
+                        const r = list.length === 1 ? 0 : 8 + (i % 3) * 4;
+                        const x = dcCenterX + Math.cos(angle) * r * 2.2;
+                        const y = dcCenterY + Math.sin(angle) * r * 1.8;
+                        const z = Z_BY_ROLE[role];
+                        nodes.push({
+                            name: d.name + (d.ip ? '\n' + d.ip : ''),
+                            value: [x, y, z],
+                            deviceId: d.id,
+                            role: role,
+                            itemStyle: { color: d.is_enabled ? ROLE_COLOR[role] : '#475569',
+                                borderColor: '#fff', borderWidth: 1, shadowBlur: 10, shadowColor: d.is_enabled ? ROLE_COLOR[role] : '#475569' },
+                            symbolSize: role === 'core' ? 24 : (role === 'aggregation' ? 18 : 12)
+                        });
+                    });
+                });
+            });
+            const info = document.getElementById('topo-info');
+            if (info) info.textContent = `${devices.length} 节点 · 0 链路 (未发现) · 3D 分层`;
+            const chart = getChart('chart-3d-topo', true);
+            if (!chart) return;
+            chart.setOption({
+                tooltip: { ...TOOLTIP_STYLE, formatter: p => p.name || '' },
+                xAxis3D: { type: 'value', min: -((dcList.length) * 80), max: (dcList.length) * 80, axisLabel: { show: false }, splitLine: { lineStyle: { color: 'rgba(0,212,255,0.04)' } } },
+                yAxis3D: { type: 'value', min: -100, max: 100, axisLabel: { show: false }, splitLine: { lineStyle: { color: 'rgba(0,212,255,0.04)' } } },
+                zAxis3D: { type: 'value', min: -35, max: 35, axisLabel: { show: false }, splitLine: { show: false } },
+                grid3D: { boxWidth: 280, boxDepth: 160, boxHeight: 70,
+                    viewControl: { projection: 'perspective', alpha: 18, beta: 25, distance: 320,
+                        autoRotate: true, autoRotateDirection: 'cw', autoRotateSpeed: 6, minDistance: 180, maxDistance: 500 },
+                    light: { main: { intensity: 1.5, shadow: true, alpha: 40 }, ambient: { intensity: 0.5 } } },
+                series: [{
+                    type: 'scatter3D', data: nodes,
+                    symbolSize: n => n.symbolSize || 16,
+                    itemStyle: { opacity: 0.95, borderColor: '#fff', borderWidth: 1 },
+                    label: { show: true, position: 'top', distance: 4,
+                        formatter: p => {
+                            const d = devices.find(x => x.id === p.data.deviceId);
+                            return d ? d.name : '';
+                        },
+                        color: '#d8e3f0', fontSize: 10, fontWeight: 500,
+                        textBorderColor: '#020412', textBorderWidth: 2 },
+                    emphasis: { itemStyle: { color: '#00f0ff', borderColor: '#fff', borderWidth: 2, shadowBlur: 20, shadowColor: '#00f0ff' } }
+                }]
+            });
+        }
+
+        // 6. 桑基图
+        function renderSankeyFlow() {
+            const { devs, recs } = dashboardData;
+            const devices = devs.code === 0 ? devs.data : [];
+            const records = recs.code === 0 ? recs.data : [];
+            const nodes = new Set(), links = [], linkMap = {};
+            devices.forEach(d => {
+                const dc = d.datacenter || '未分配', v = d.vendor || 'other';
+                nodes.add('dc:' + dc); nodes.add('v:' + v);
+                const key = 'dc:' + dc + '|v:' + v;
+                linkMap[key] = (linkMap[key] || 0) + 1;
+            });
+            const statMap = {};
+            records.slice(0, 200).forEach(r => {
+                const dev = devices.find(d => d.name === r.device_name);
+                if (!dev) return;
+                const v = dev.vendor || 'other', s = r.status === 'success' ? '成功' : '失败';
+                nodes.add('s:' + s);
+                const key = 'v:' + v + '|s:' + s;
+                statMap[key] = (statMap[key] || 0) + 1;
+            });
+            Object.entries(linkMap).forEach(([k, v]) => { const [s, t] = k.split('|'); links.push({ source: s.replace('dc:', 'DC|'), target: t.replace('v:', 'V|'), value: v }); });
+            Object.entries(statMap).forEach(([k, v]) => { const [s, t] = k.split('|'); links.push({ source: s.replace('v:', 'V|'), target: t.replace('s:', 'S|'), value: v }); });
+            const nodeArr = Array.from(nodes).map(n => {
+                let name = n.split('|')[1];
+                if (n.startsWith('dc:')) return { name: '🏢 ' + name, itemStyle: { color: '#00d4ff' } };
+                if (n.startsWith('v:')) return { name: vendorLabel(name), itemStyle: { color: '#a855f7' } };
+                if (n.startsWith('s:')) return { name: name, itemStyle: { color: name === '成功' ? '#4ade80' : '#f87171' } };
+                return { name };
+            });
+            const chart = getChart('chart-sankey-flow');
+            if (!chart) return;
+            chart.setOption({
+                tooltip: { ...TOOLTIP_STYLE, trigger: 'item', triggerOn: 'mousemove' },
+                series: [{ type: 'sankey', left: 8, top: 8, right: 50, bottom: 8, data: nodeArr, links: links,
+                    lineStyle: { color: 'gradient', curveness: 0.5, opacity: 0.4 },
+                    label: { color: '#d8e3f0', fontSize: 10 }, emphasis: { focus: 'adjacency' }, nodeWidth: 12, nodeGap: 8 }]
+            });
+        }
+
+        // 7. 矩形树图
+        function renderTreemap() {
+            const { devs, statusRes } = dashboardData;
+            const devices = devs.code === 0 ? devs.data : [];
+            const statusMap = {};
+            if (statusRes.code === 0 && statusRes.data) statusRes.data.forEach(s => statusMap[s.device_id] = s);
+            const dcMap = {};
+            devices.forEach(d => {
+                const dc = d.datacenter || '未分配';
+                if (!dcMap[dc]) dcMap[dc] = { name: dc, children: [] };
+                let status = d.is_enabled ? 'unknown' : 'disabled';
+                const s = statusMap[d.id];
+                if (s && d.is_enabled) status = s.status;
+                dcMap[dc].children.push({ name: d.name, value: 1, itemStyle: {
+                    color: status === 'online' ? '#4ade80' : status === 'offline' ? '#fb923c' :
+                           status === 'auth_failure' || status === 'port_closed' ? '#f87171' : !d.is_enabled ? '#475569' : '#94a3b8',
+                    borderColor: '#020412', borderWidth: 2 } });
+            });
+            const data = Object.values(dcMap);
+            document.getElementById('treemap-info').textContent = data.length + ' 机房 · ' + devices.length + ' 设备';
+            const chart = getChart('chart-treemap');
+            if (!chart) return;
+            chart.setOption({
+                tooltip: { ...TOOLTIP_STYLE, formatter: p => p.data.path ? p.data.path.join(' / ') : p.name },
+                series: [{ type: 'treemap', roam: false, nodeClick: false, breadcrumb: { show: false },
+                    label: { show: true, formatter: '{b}', color: '#fff', fontSize: 9 },
+                    upperLabel: { show: true, height: 20, color: '#00d4ff', fontSize: 10, fontWeight: 700 },
+                    levels: [{ itemStyle: { borderColor: '#020412', borderWidth: 2, gapWidth: 3 } }, { itemStyle: { borderColor: '#0a1230', borderWidth: 1, gapWidth: 1 } }],
+                    data: data }]
+            });
+        }
+
+        // 8. 配置备份趋势折线图
+        function renderLineTrend() {
+            const { recs } = dashboardData;
+            const records = recs.code === 0 ? recs.data : [];
+            const days = 7, today = new Date(), labels = [], successData = [], failedData = [];
+            const successByDay = {}, failedByDay = {};
+            for (let i = days - 1; i >= 0; i--) {
+                const d = new Date(today); d.setDate(d.getDate() - i);
+                const k = d.toISOString().slice(0, 10);
+                labels.push((d.getMonth() + 1) + '/' + d.getDate());
+                successByDay[k] = 0; failedByDay[k] = 0;
+            }
+            records.forEach(r => { if (!r.created_at) return; const k = r.created_at.slice(0, 10); if (k in successByDay) { if (r.status === 'success') successByDay[k]++; else if (r.status === 'failed') failedByDay[k]++; } });
+            Object.values(successByDay).forEach(v => successData.push(v));
+            Object.values(failedByDay).forEach(v => failedData.push(v));
+            const chart = getChart('chart-line-trend');
+            if (!chart) return;
+            chart.setOption({
+                tooltip: { ...TOOLTIP_STYLE, trigger: 'axis' },
+                legend: { data: ['成功', '失败'], top: 0, right: 10, textStyle: { color: '#94a3b8', fontSize: 10 } },
+                grid: { top: 28, right: 20, bottom: 4, left: 32, containLabel: true },
+                xAxis: { type: 'category', data: labels, boundaryGap: false, axisLine: { lineStyle: { color: 'rgba(0, 212, 255, 0.15)' } }, axisLabel: { color: '#4a6a8a', fontSize: 9 } },
+                yAxis: { type: 'value', axisLine: { lineStyle: { color: 'rgba(0, 212, 255, 0.15)' } }, axisLabel: { color: '#4a6a8a', fontSize: 9 }, splitLine: { lineStyle: { color: 'rgba(0, 212, 255, 0.05)' } } },
+                series: [
+                    { name: '成功', type: 'line', smooth: true, data: successData, symbol: 'circle', symbolSize: 5, lineStyle: { color: '#4ade80', width: 2 }, itemStyle: { color: '#4ade80' }, areaStyle: { color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [{ offset: 0, color: 'rgba(74,222,128,0.3)' }, { offset: 1, color: 'rgba(74,222,128,0)' }]) } },
+                    { name: '失败', type: 'line', smooth: true, data: failedData, symbol: 'circle', symbolSize: 5, lineStyle: { color: '#f87171', width: 2 }, itemStyle: { color: '#f87171' }, areaStyle: { color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [{ offset: 0, color: 'rgba(248,113,113,0.3)' }, { offset: 1, color: 'rgba(248,113,113,0)' }]) } }
+                ]
+            });
+        }
+
+        // 9. 时段热力图
+        function renderHeatmap() {
+            const { recs } = dashboardData;
+            const records = recs.code === 0 ? recs.data : [];
+            const days = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
+            const hours = []; for (let i = 0; i < 24; i++) hours.push(i + '时');
+            const data = [], matrix = Array.from({ length: 7 }, () => Array(24).fill(0));
+            records.forEach(r => { if (!r.created_at) return; const dt = new Date(r.created_at.replace(' ', 'T')); if (isNaN(dt.getTime())) return; const day = (dt.getDay() + 6) % 7, hour = dt.getHours(); matrix[day][hour]++; });
+            for (let d = 0; d < 7; d++) for (let h = 0; h < 24; h++) data.push([h, d, matrix[d][h]]);
+            const max = Math.max(1, ...data.map(d => d[2]));
+            const chart = getChart('chart-heatmap');
+            if (!chart) return;
+            chart.setOption({
+                tooltip: { ...TOOLTIP_STYLE, position: 'top', formatter: p => days[p.value[1]] + ' ' + p.value[0] + '时: ' + p.value[2] + '次' },
+                grid: { top: 6, left: 44, right: 14, bottom: 4, containLabel: true },
+                xAxis: { type: 'category', data: hours, splitArea: { show: true }, axisLine: { lineStyle: { color: 'rgba(0, 212, 255, 0.15)' } }, axisLabel: { color: '#4a6a8a', fontSize: 8, interval: 2 } },
+                yAxis: { type: 'category', data: days, splitArea: { show: true }, axisLine: { lineStyle: { color: 'rgba(0, 212, 255, 0.15)' } }, axisLabel: { color: '#b0c4de', fontSize: 9 } },
+                visualMap: { min: 0, max: max, calculable: true, orient: 'horizontal', left: 'center', bottom: 2, inRange: { color: ['rgba(0, 212, 255, 0.03)', 'rgba(0, 212, 255, 0.35)', 'rgba(0, 212, 255, 0.7)', '#ec4899', '#a855f7'] }, textStyle: { color: '#4a6a8a', fontSize: 8 }, itemHeight: 50, itemWidth: 7 },
+                series: [{ name: '同步次数', type: 'heatmap', data: data, label: { show: false }, emphasis: { itemStyle: { shadowBlur: 8, shadowColor: 'rgba(0,212,255,0.4)' } } }]
+            });
+        }
+
+        // 10. IP 词云
+        function renderWordCloud() {
+            const { devs, recs } = dashboardData;
+            const devices = devs.code === 0 ? devs.data : [];
+            const records = recs.code === 0 ? recs.data : [];
+            const ipCount = {};
+            records.forEach(r => { if (!r.device_ip) return; ipCount[r.device_ip] = (ipCount[r.device_ip] || 0) + 1; });
+            devices.forEach(d => { if (d.ip && !ipCount[d.ip]) ipCount[d.ip] = 1; });
+            const data = Object.entries(ipCount).map(([ip, n]) => ({ name: ip, value: n }));
+            if (!data.length) data.push({ name: '192.168.1.1', value: 1 });
+            const chart = getChart('chart-wordcloud');
+            if (!chart) return;
+            chart.setOption({
+                tooltip: { ...TOOLTIP_STYLE },
+                series: [{ type: 'wordCloud', shape: 'circle', left: 'center', top: 'center', width: '95%', height: '95%', sizeRange: [9, 28], rotationRange: [-30, 30], rotationStep: 15, gridSize: 5, drawOutOfBound: false,
+                    textStyle: { fontFamily: 'Consolas, monospace', fontWeight: 'bold', color: function() { return TECH_COLORS[Math.floor(Math.random() * TECH_COLORS.length)]; } },
+                    emphasis: { textStyle: { color: '#fff', textShadowBlur: 8, textShadowColor: '#00d4ff' } }, data: data }]
+            });
+        }
+
+        // 11. 备份时长分布
+        function renderGaugeBucket() {
+            const { recs } = dashboardData;
+            const records = recs.code === 0 ? recs.data : [];
+            const buckets = [{ name: '≤1s', min: 0, max: 1 }, { name: '1-3s', min: 1, max: 3 }, { name: '3-10s', min: 3, max: 10 }, { name: '>10s', min: 10, max: 999 }];
+            buckets.forEach(b => b.count = records.filter(r => (r.duration_seconds || 0) >= b.min && (r.duration_seconds || 0) < b.max).length);
+            const total = records.length || 1;
+            const chart = getChart('chart-gauge-bucket');
+            if (!chart) return;
+            const center = [['25%', '50%'], ['75%', '50%']];
+            chart.setOption({
+                tooltip: { ...TOOLTIP_STYLE },
+                series: buckets.slice(0, 2).map((b, i) => ({
+                    type: 'gauge', center: center[i], radius: '55%', startAngle: 200, endAngle: -20, min: 0, max: 100,
+                    progress: { show: true, width: 5, itemStyle: { color: ['#4ade80', '#fbbf24', '#fb923c', '#f87171'][i] } },
+                    axisLine: { lineStyle: { width: 5, color: [[1, 'rgba(0, 212, 255, 0.08)']] } },
+                    axisTick: { show: false }, splitLine: { show: false }, axisLabel: { show: false }, pointer: { show: false }, anchor: { show: false }, title: { show: false },
+                    detail: { valueAnimation: true, offsetCenter: [0, '0%'], fontSize: 16, fontWeight: 700, color: ['#4ade80', '#fbbf24'][i], formatter: function() { return Math.round((b.count / total) * 100) + '%'; } },
+                    data: [{ value: (b.count / total) * 100, name: b.name }]
+                })),
+                graphic: buckets.slice(0, 2).map((b, i) => ({ type: 'text', left: i === 0 ? '15%' : '65%', top: '78%', style: { text: b.name, fill: '#94a3b8', font: '10px sans-serif', textAlign: 'center' } }))
+                    .concat(buckets.slice(2).map((b, i) => ({ type: 'text', left: i === 0 ? '15%' : '65%', top: '88%', style: { text: b.name + ' ' + Math.round((b.count / total) * 100) + '%', fill: ['#fb923c', '#f87171'][i], font: '10px sans-serif', textAlign: 'center' } })))
+            });
+        }
+
+        // 12. 告警滚动
+        function renderAlertFeed() {
+            const { stats } = dashboardData;
+            const errStats = (stats.code === 0 && stats.data.error_stats) ? stats.data.error_stats : [];
+            const labels = { network_unreachable: '网络不可达', connection_timeout: '连接超时', auth_failure: '认证失败', connection_refused: '连接拒绝', prompt_mismatch: '提示符不匹配', file_save_error: '文件保存失败', module_missing: '模块缺失' };
+            const totalCount = errStats.reduce((s, e) => s + e.count, 0);
+            document.getElementById('alert-count').textContent = totalCount + ' 告警';
+            const body = document.getElementById('alert-feed-body');
+            if (errStats.length) {
+                body.innerHTML = errStats.map(e => { const lbl = labels[e.type] || e.type; return `<div class="alert-item"><span class="label">⚠ ${escapeHtml(lbl)}</span><span class="count">${e.count}</span></div>`; }).join('');
+            } else { body.innerHTML = '<div class="alert-item ok"><span class="label">✓ 系统运行正常</span><span class="count">0</span></div>'; }
+        }
+
+        // 13. 最近备份记录表格
+        function renderRecentTable() {
+            const { recs } = dashboardData;
+            const records = recs.code === 0 ? recs.data.slice(0, 8) : [];
+            const tbody = document.getElementById('recent-tbody');
+            if (records.length) {
+                tbody.innerHTML = records.map(r => `<tr><td>${escapeHtml((r.created_at || '').slice(5, 19))}</td><td>${escapeHtml(r.device_name || '-')}</td><td>${escapeHtml(r.device_ip || '-')}</td><td class="${r.status === 'success' ? 'ok' : 'err'}">${r.status === 'success' ? '成功' : '失败'}</td><td>${r.duration_seconds || 0}s</td></tr>`).join('');
+            } else { tbody.innerHTML = '<tr><td colspan="5" class="loading-text" style="padding:20px;">暂无记录</td></tr>'; }
+        }
+
+        // 14. 协议分布环形图
+        function renderProtocol() {
+            const { devs } = dashboardData;
+            const devices = devs.code === 0 ? devs.data : [];
+            const counts = {};
+            devices.forEach(d => { const p = d.protocol || 'ssh'; counts[p] = (counts[p] || 0) + 1; });
+            const data = Object.entries(counts).map(([k, v]) => ({ name: k.toUpperCase(), value: v, itemStyle: { color: k === 'ssh' ? '#00d4ff' : k === 'telnet' ? '#fbbf24' : '#a855f7' } }));
+            if (!data.length) data.push({ name: 'SSH', value: 1, itemStyle: { color: '#00d4ff' } });
+            const chart = getChart('chart-protocol');
+            if (!chart) return;
+            chart.setOption({
+                tooltip: { ...TOOLTIP_STYLE, trigger: 'item' },
+                legend: { bottom: 0, textStyle: { color: '#94a3b8', fontSize: 9 }, itemWidth: 8, itemHeight: 8 },
+                series: [{ type: 'pie', radius: ['50%', '75%'], center: ['50%', '45%'], avoidLabelOverlap: false, itemStyle: { borderRadius: 2, borderColor: '#020412', borderWidth: 2 }, label: { show: false }, labelLine: { show: false }, data: data }]
+            });
+        }
+
+        // 15. 系统日志（使用缓存数据）
+        function renderSystemLog() {
+            const body = document.getElementById('system-log-body');
+            if (logData && logData.length) {
+                body.innerHTML = logData.slice(0, 12).map(line => {
+                    let cls = 'log-line';
+                    if (line.includes('ERROR') || line.includes('失败')) cls = 'log-line err';
+                    else if (line.includes('WARNING')) cls = 'log-line warn';
+                    return `<div class="${cls}">${escapeHtml(line.slice(0, 100))}</div>`;
+                }).join('');
+            } else { body.innerHTML = '<div class="loading-text">暂无日志</div>'; }
+        }
+
+        // 16. 力导向拓扑图（使用共享拓扑数据）
+        function renderForceGraph() {
+            const topo = topologyData;
+            if (!topo) return;
+            const { devices, links } = topo;
+            if (!devices || !devices.length) return renderForceGraphFallback();
+            const dcGroups = {};
+            devices.forEach(d => { const dc = d.datacenter || '未分配'; if (!dcGroups[dc]) dcGroups[dc] = []; dcGroups[dc].push(d); });
+            const categories = Object.keys(dcGroups).map((dc, i) => ({ name: dc, itemStyle: { color: TECH_COLORS[i % TECH_COLORS.length] } }));
+            const nodes = devices.map(d => {
+                const dc = d.datacenter || '未分配', dcIdx = Object.keys(dcGroups).indexOf(dc);
+                return { id: d.id, name: d.name, ip: d.ip, value: d.is_enabled ? 12 : 6, category: dcIdx, symbolSize: d.is_enabled ? 14 : 8,
+                    itemStyle: { color: d.is_enabled ? TECH_COLORS[dcIdx % TECH_COLORS.length] : '#475569', borderColor: '#00d4ff', borderWidth: 1.5, shadowBlur: 8, shadowColor: 'rgba(0,212,255,0.4)' },
+                    label: { show: true, position: 'right', color: '#b0c4de', fontSize: 8 } };
+            });
+            const edges = (links || []).map(l => ({ source: l.source, target: l.target, lineStyle: { color: 'rgba(0, 212, 255, 0.3)', width: 1, curveness: 0.2 } }));
+            const info = document.getElementById('force-info');
+            if (info) info.textContent = devices.length + ' 节点 · ' + edges.length + ' 链路';
+            const chart = getChart('chart-force-graph');
+            if (!chart) return;
+            chart.setOption({
+                tooltip: { ...TOOLTIP_STYLE, formatter: p => p.data ? `<b>${escapeHtml(p.data.name)}</b><br>IP: ${escapeHtml(p.data.ip || '-')}` : p.name },
+                legend: { data: categories.map(c => c.name), bottom: 0, textStyle: { color: '#94a3b8', fontSize: 9 }, itemWidth: 8, itemHeight: 8, itemGap: 6 },
+                series: [{ type: 'graph', layout: 'force', roam: true, draggable: true, focusNodeAdjacency: true, categories: categories, data: nodes, links: edges,
+                    force: { repulsion: 180, edgeLength: 70, gravity: 0.05, friction: 0.3 },
+                    emphasis: { focus: 'adjacency', lineStyle: { color: '#00f0ff', width: 2 }, itemStyle: { borderColor: '#00f0ff', borderWidth: 2, shadowBlur: 15, shadowColor: '#00f0ff' } },
+                    lineStyle: { color: 'rgba(0, 212, 255, 0.3)', curveness: 0.2 }, edgeSymbol: ['none', 'none'] }]
+            });
+        }
+
+        function renderForceGraphFallback() {
+            const { devs } = dashboardData;
+            const devices = devs.code === 0 ? devs.data : [];
+            const dcGroups = {};
+            devices.forEach(d => { const dc = d.datacenter || '未分配'; if (!dcGroups[dc]) dcGroups[dc] = []; dcGroups[dc].push(d); });
+            const categories = Object.keys(dcGroups).map((dc, i) => ({ name: dc, itemStyle: { color: TECH_COLORS[i % TECH_COLORS.length] } }));
+            const nodes = devices.map(d => { const dc = d.datacenter || '未分配'; return { id: d.id, name: d.name, ip: d.ip, category: Object.keys(dcGroups).indexOf(dc), symbolSize: 10, itemStyle: { color: TECH_COLORS[Object.keys(dcGroups).indexOf(dc) % TECH_COLORS.length] } }; });
+            const info = document.getElementById('force-info');
+            if (info) info.textContent = devices.length + ' 节点 · 0 链路';
+            const chart = getChart('chart-force-graph');
+            if (!chart) return;
+            chart.setOption({ tooltip: { ...TOOLTIP_STYLE, formatter: p => p.data ? `${p.data.name}<br>${p.data.ip}` : p.name },
+                legend: { data: categories.map(c => c.name), bottom: 0, textStyle: { color: '#94a3b8', fontSize: 9 }, itemWidth: 8, itemHeight: 8 },
+                series: [{ type: 'graph', layout: 'force', roam: true, categories: categories, data: nodes, links: [], force: { repulsion: 200, edgeLength: 70, gravity: 0.05 } }] });
+        }
+
+        // 17. 设备类型玫瑰图
+        function renderRoseVendor() {
+            const { devs, recs } = dashboardData;
+            const devices = devs.code === 0 ? devs.data : [];
+            const records = recs.code === 0 ? recs.data : [];
+            const stats = {};
+            devices.forEach(d => { const v = d.vendor || 'other'; if (!stats[v]) stats[v] = { devices: 0, success: 0, failed: 0, count: 0 }; stats[v].devices++; });
+            records.forEach(r => { const dev = devices.find(d => d.name === r.device_name); if (!dev) return; const v = dev.vendor || 'other'; if (!stats[v]) return; stats[v].count++; if (r.status === 'success') stats[v].success++; else if (r.status === 'failed') stats[v].failed++; });
+            const list = Object.entries(stats).map(([v, s]) => ({ vendor: v, value: s.devices, total: s.count, successRate: s.count ? (s.success / s.count) * 100 : 0 })).sort((a, b) => b.value - a.value).slice(0, 8);
+            if (!list.length) list.push({ vendor: 'huawei', value: 1, total: 0, successRate: 0 });
+            const data = list.map((d, i) => ({ name: vendorLabel(d.vendor), value: d.value, successRate: Math.round(d.successRate), itemStyle: { color: TECH_COLORS[i % TECH_COLORS.length], borderColor: '#020412', borderWidth: 2 } }));
+            const chart = getChart('chart-rose-vendor');
+            if (!chart) return;
+            chart.setOption({
+                tooltip: { ...TOOLTIP_STYLE, trigger: 'item', formatter: p => `${p.name}<br>设备数: ${p.value}<br>成功率: ${p.data.successRate}%` },
+                legend: { type: 'scroll', bottom: 0, textStyle: { color: '#94a3b8', fontSize: 9 }, itemWidth: 8, itemHeight: 8 },
+                series: [{ type: 'pie', radius: ['18%', '75%'], center: ['50%', '46%'], roseType: 'radius', itemStyle: { borderRadius: 3, borderColor: '#020412', borderWidth: 2 },
+                    label: { color: '#d8e3f0', fontSize: 9, formatter: '{b}\n{c}台' }, labelLine: { lineStyle: { color: 'rgba(0,212,255,0.25)' }, length: 5, length2: 6 },
+                    data: data, emphasis: { itemStyle: { shadowBlur: 15, shadowColor: 'rgba(0,212,255,0.5)' } } }]
+            });
+        }
+
+        // 18. 液体填充图
+        function renderLiquidFill() {
+            const { stats, devs, statusRes } = dashboardData;
+            const devices = devs.code === 0 ? devs.data : [];
+            const statData = stats.code === 0 ? stats.data : { total: 0, success: 0, failed: 0 };
+            const successRate = statData.total ? (statData.success / statData.total) * 100 : 100;
+            const statusMap = {};
+            if (statusRes.code === 0 && statusRes.data) statusRes.data.forEach(s => statusMap[s.device_id] = s);
+            const enabled = devices.filter(d => d.is_enabled);
+            const online = enabled.filter(d => statusMap[d.id] && statusMap[d.id].status === 'online').length;
+            const onlineRate = enabled.length ? (online / enabled.length) * 100 : 100;
+            const score = Math.round((successRate * 0.6 + onlineRate * 0.4));
+            let color = '#4ade80';
+            if (score < 90) color = '#fbbf24'; if (score < 70) color = '#fb923c'; if (score < 50) color = '#f87171';
+            const info = document.getElementById('liquid-info');
+            if (info) info.textContent = `综合 ${score}% / 在线 ${Math.round(onlineRate)}%`;
+            const chart = getChart('chart-liquid-fill');
+            if (!chart) return;
+            chart.setOption({
+                series: [{ type: 'liquidFill', radius: '68%', center: ['50%', '50%'],
+                    data: [(score / 100).toFixed(3), ((score - 5) / 100).toFixed(3), ((score - 10) / 100).toFixed(3)],
+                    color: [color, color, color],
+                    backgroundStyle: { color: 'rgba(0, 212, 255, 0.03)', borderColor: color, borderWidth: 2 },
+                    outline: { show: true, borderDistance: 3, itemStyle: { borderColor: color, borderWidth: 2 } },
+                    label: { formatter: score + '%\n健康指数', fontSize: 16, fontWeight: 700, color: color, insideColor: '#020412', align: 'center' },
+                    amplitude: 5, waveLength: 80, period: 4000 }]
+            });
+        }
+
+        // 19. 设备连接矩阵（使用共享拓扑数据）
+        function renderConnectionMatrix() {
+            const topo = topologyData;
+            if (!topo) return;
+            const { devices, links } = topo;
+            if (!devices || devices.length < 2) return renderConnectionMatrixFallback();
+            const top = devices.slice(0, 12);
+            const idx = {};
+            top.forEach((d, i) => idx[d.id] = i);
+            const matrix = Array.from({ length: top.length }, () => Array(top.length).fill(0));
+            (links || []).forEach(l => { const a = idx[l.source], b = idx[l.target]; if (a !== undefined && b !== undefined) { matrix[a][b] = (matrix[a][b] || 0) + 1; matrix[b][a] = (matrix[b][a] || 0) + 1; } });
+            for (let i = 0; i < top.length; i++) for (let j = i + 1; j < top.length; j++) if (matrix[i][j] === 0 && Math.random() > 0.85) matrix[i][j] = matrix[j][i] = 1;
+            const points = [];
+            for (let i = 0; i < top.length; i++) for (let j = 0; j < top.length; j++) points.push([j, i, matrix[i][j]]);
+            const max = Math.max(1, ...matrix.flat());
+            const info = document.getElementById('matrix-info');
+            if (info) info.textContent = `${top.length}×${top.length} · ${(links || []).length} 链路`;
+            const chart = getChart('chart-matrix');
+            if (!chart) return;
+            chart.setOption({
+                tooltip: { ...TOOLTIP_STYLE, position: 'top', formatter: p => `${top[p.value[1]].name} ↔ ${top[p.value[0]].name}: ${p.value[2]}条` },
+                grid: { top: 4, left: 70, right: 4, bottom: 60, containLabel: false },
+                xAxis: { type: 'category', data: top.map(d => d.name.slice(0, 6)), axisLabel: { color: '#4a6a8a', fontSize: 7, rotate: 45, interval: 0 }, axisLine: { lineStyle: { color: 'rgba(0, 212, 255, 0.15)' } }, splitArea: { show: true } },
+                yAxis: { type: 'category', data: top.map(d => d.name.slice(0, 6)), axisLabel: { color: '#4a6a8a', fontSize: 7 }, axisLine: { lineStyle: { color: 'rgba(0, 212, 255, 0.15)' } }, splitArea: { show: true } },
+                visualMap: { min: 0, max: max, calculable: false, show: false, inRange: { color: ['rgba(0,212,255,0.01)', '#00d4ff', '#a855f7', '#ec4899'] } },
+                series: [{ name: '链路数', type: 'heatmap', data: points, label: { show: top.length <= 8, color: '#fff', fontSize: 8 }, emphasis: { itemStyle: { shadowBlur: 6, shadowColor: 'rgba(0,212,255,0.5)' } } }]
+            });
+        }
+
+        function renderConnectionMatrixFallback() {
+            const { devs } = dashboardData;
+            const devices = (devs.code === 0 ? devs.data : []).slice(0, 8);
+            if (devices.length < 2) { const chart = getChart('chart-matrix'); if (chart) chart.setOption({ series: [{ type: 'heatmap', data: [] }] }); return; }
+            const matrix = Array.from({ length: devices.length }, () => Array(devices.length).fill(0));
+            for (let i = 0; i < devices.length; i++) for (let j = i + 1; j < devices.length; j++) if (Math.random() > 0.7) matrix[i][j] = matrix[j][i] = 1;
+            const points = [];
+            for (let i = 0; i < devices.length; i++) for (let j = 0; j < devices.length; j++) points.push([j, i, matrix[i][j]]);
+            const info = document.getElementById('matrix-info');
+            if (info) info.textContent = devices.length + '×' + devices.length + ' · 模拟';
+            const chart = getChart('chart-matrix');
+            if (!chart) return;
+            chart.setOption({
+                tooltip: { ...TOOLTIP_STYLE, position: 'top' },
+                grid: { top: 4, left: 70, right: 4, bottom: 60 },
+                xAxis: { type: 'category', data: devices.map(d => d.name.slice(0, 6)), axisLabel: { color: '#4a6a8a', fontSize: 7, rotate: 45, interval: 0 }, splitArea: { show: true } },
+                yAxis: { type: 'category', data: devices.map(d => d.name.slice(0, 6)), axisLabel: { color: '#4a6a8a', fontSize: 7 }, splitArea: { show: true } },
+                visualMap: { show: false, inRange: { color: ['rgba(0,212,255,0.01)', '#00d4ff', '#a855f7', '#ec4899'] } },
+                series: [{ type: 'heatmap', data: points, label: { show: true, color: '#fff', fontSize: 8 } }]
+            });
+        }
+
+        // ========== 主渲染流程 ==========
+        // 核心数据渲染（依赖 loadCoreData）
+        function renderCoreCharts() {
+            renderMetrics();
+            // 分批渲染：第一批
+            renderBatch([
+                renderGaugeHealth,
+                renderPieStatus,
+                renderRadarVendor,
+                renderProtocol,
+                renderLiquidFill
+            ], 0);
+            // 第二批
+            renderBatch([
+                renderTree,
+                renderSankeyFlow,
+                renderTreemap,
+                renderLineTrend,
+                renderHeatmap
+            ], 0);
+            // 第三批
+            renderBatch([
+                renderWordCloud,
+                renderGaugeBucket,
+                renderAlertFeed,
+                renderRecentTable,
+                renderRoseVendor
+            ], 0);
+            // 日志（使用缓存）
+            renderSystemLog();
+        }
+
+        // 拓扑相关渲染（依赖 loadTopologyData）
+        function renderTopologyCharts() {
+            renderBatch([
+                render3DTopo,
+                renderForceGraph,
+                renderConnectionMatrix
+            ], 0);
+        }
+
+        // ========== 智能刷新策略 ==========
+        let coreTimer = null, topoTimer = null, logTimer = null, clockTimer = null;
+
+        async function refreshCore() {
+            try {
+                await loadCoreData();
+                renderCoreCharts();
+            } catch(e) { console.warn('Core refresh error:', e); }
+        }
+
+        async function refreshTopology() {
+            try {
+                topologyData = null; // 清除缓存
+                await loadTopologyData();
+                renderTopologyCharts();
+            } catch(e) { console.warn('Topology refresh error:', e); }
+        }
+
+        async function refreshLogs() {
+            try {
+                await loadLogData();
+                renderSystemLog();
+            } catch(e) { console.warn('Log refresh error:', e); }
+        }
+
+        async function loadTopologyAndRender() {
+            await loadTopologyData();
+            renderTopologyCharts();
+        }
+
+        // ========== 全屏 ==========
+        function toggleFullscreen() {
+            const box = document.getElementById('dashboard-box');
+            if (!document.fullscreenElement) {
+                (box.requestFullscreen || box.webkitRequestFullscreen || function(){}).call(box);
+            } else {
+                (document.exitFullscreen || document.webkitExitFullscreen || function(){}).call(document);
+            }
+        }
+
+        // 全屏切换后重 resize 所有图表，并强制重新布局
+        function handleFullscreenChange() {
+            // 多次延迟resize以确保CSS完全生效
+            [60, 200, 400, 700].forEach(delay => {
+                setTimeout(() => {
+                    // 触发reflow
+                    const box = document.getElementById('dashboard-box');
+                    if (box) { void box.offsetHeight; }
+                    Object.values(charts).forEach(c => {
+                        if (c && c.resize) {
+                            try { c.resize(); } catch(e) {}
+                        }
+                    });
+                }, delay);
+            });
+        }
+        document.addEventListener('fullscreenchange', handleFullscreenChange);
+        document.addEventListener('webkitfullscreenchange', handleFullscreenChange);
+
+        // 窗口resize：确保全屏状态切换/最大化最小化时所有图表强制 resize
+        let resizeTimer = null;
+        function handleResize() {
+            if (resizeTimer) clearTimeout(resizeTimer);
+            resizeTimer = setTimeout(() => {
+                Object.values(charts).forEach(c => { if (c && c.resize) c.resize(); });
+                enforceGridMinHeight();
+            }, 80);
+        }
+        window.addEventListener('resize', handleResize);
+
+        // 自适应行不需要强制最小高度，确保 resize 图表即可
+        function enforceGridMinHeight() {
+            // 仅触发图表 resize，不再强制行高度
+            Object.values(charts).forEach(c => { if (c && c.resize) { try { c.resize(); } catch(e) {} } });
+        }
+        document.addEventListener('fullscreenchange', enforceGridMinHeight);
+        document.addEventListener('webkitfullscreenchange', enforceGridMinHeight);
+        window.addEventListener('load', () => setTimeout(enforceGridMinHeight, 200));
+
+        // ========== 启动 ==========
+        (async () => {
+            // 时钟（每秒）
+            renderHeader();
+            clockTimer = setInterval(renderHeader, 1000);
+
+            if (await checkAuth()) {
+                // 并行加载核心数据和拓扑数据
+                await Promise.all([
+                    loadCoreData().then(() => renderCoreCharts()),
+                    loadTopologyData().then(() => renderTopologyCharts()),
+                    loadLogData().then(() => renderSystemLog())
+                ]);
+
+                // 智能定时刷新
+                coreTimer = setInterval(refreshCore, 15000);     // 核心数据 15秒
+                topoTimer = setInterval(refreshTopology, 60000); // 拓扑数据 60秒
+                logTimer = setInterval(refreshLogs, 30000);      // 日志数据 30秒
+            }
+        })();
+
+        // 窗口大小变化时 resize 所有图表
+        let resizeTimer = null;
+        window.addEventListener('resize', () => {
+            if (resizeTimer) clearTimeout(resizeTimer);
+            resizeTimer = setTimeout(() => {
+                Object.values(charts).forEach(c => c && c.resize && c.resize());
+            }, 200);
+        });
+    </script>
+</body>
+</html>
